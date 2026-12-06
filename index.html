@@ -745,7 +745,9 @@ let importsRun=false;
 async function runImports(){
   if(importsRun||!FIREBASE_CONFIG||!S.api||!S.loaded||!S.configLoaded||S.ro)return;importsRun=true;
   let data;try{const r=await fetch('imports.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;data=await r.json()}catch(_){return}
-  const applied=new Set(S.config.applied||[]);const tid=teamId();const todo=(data.imports||[]).filter(x=>x&&x.id&&!applied.has(x.id)&&(!x.team||x.team===tid));
+  const applied=new Set(S.config.applied||[]);const tid=teamId()||'';let th='';try{th=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tid))),b=>b.toString(16).padStart(2,'0')).join('').slice(0,16)}catch(_){}
+  /* An import with a "team" tag (first 16 hex of SHA-256 of the team id) applies only to that team. */
+  const todo=(data.imports||[]).filter(x=>x&&x.id&&!applied.has(x.id)&&(!x.team||x.team===th));
   if(!todo.length)return;
   const names=[];
   for(const im of todo){
