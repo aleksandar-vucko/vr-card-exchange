@@ -745,7 +745,7 @@ let importsRun=false;
 async function runImports(){
   if(importsRun||!FIREBASE_CONFIG||!S.api||!S.loaded||!S.configLoaded||S.ro)return;importsRun=true;
   let data;try{const r=await fetch('imports.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;data=await r.json()}catch(_){return}
-  const applied=new Set(S.config.applied||[]);const todo=(data.imports||[]).filter(x=>x&&x.id&&!applied.has(x.id));
+  const applied=new Set(S.config.applied||[]);const tid=teamId();const todo=(data.imports||[]).filter(x=>x&&x.id&&!applied.has(x.id)&&(!x.team||x.team===tid));
   if(!todo.length)return;
   const names=[];
   for(const im of todo){
@@ -780,8 +780,10 @@ async function createTeam(){
   const a=new Uint8Array(20);crypto.getRandomValues(a);
   const id=Array.from(a,x=>'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[x%62]).join('');
   try{const api=await firebaseAdapter(FIREBASE_CONFIG,id);
-    for(const [i,name] of DEFAULT_PLAYERS.entries())await api.setPlayer(slug(name),{name,order:i+1,shards:0,a:emptyAlbums()});
-    await api.setConfig({mode:'total'});
+    /* A new team starts empty and skips the import history: every import already in imports.json is marked as applied. */
+    const r=await fetch('imports.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('imports');
+    const past=((await r.json()).imports||[]).filter(x=>x&&x.id).map(x=>x.id);
+    await api.setConfig({mode:'total',applied:past.slice(-500)});
   }catch(e){toast(T('saveFail'));const b=$('#createteam');if(b)b.disabled=false;return}
   location.hash=id;location.reload();
 }
