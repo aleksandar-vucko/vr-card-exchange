@@ -138,13 +138,11 @@ details{margin-top:14px} summary{cursor:pointer;color:var(--muted)}
       <button role="tab" data-tab="plan"></button>
       <button role="tab" data-tab="ishod"></button>
       <button role="tab" data-tab="stanje"></button>
-      <button role="tab" data-tab="rupe"></button>
       <button role="tab" data-tab="istorija"></button>
       <button role="tab" data-tab="admin"></button>
     </nav>
     <section id="tab-plan"></section>
     <section id="tab-stanje" hidden></section>
-    <section id="tab-rupe" hidden></section>
     <section id="tab-istorija" hidden></section>
     <section id="tab-admin" hidden></section>
     <section id="tab-ishod" hidden></section>
@@ -242,7 +240,7 @@ for(const l in EXTRA12)Object.assign(I18N[l],EXTRA12[l]);
 
 const S={api:null,ro:false,players:{},config:{mode:'total'},trades:[],pending:{},writing:{},tab:'plan',me:null,sel:null,editMode:'add',loaded:false,confirmDel:false,lang:'en'};
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-S.me=ls.get('me');S.cols=(()=>{const v=ls.get('cols');const o={};for(const c of COLORS)o[c.k]=v==null?true:v.includes(c.k);return o})();S.tab=ls.get('tab')||'plan';
+S.me=ls.get('me');S.cols=(()=>{const v=ls.get('cols');const o={};for(const c of COLORS)o[c.k]=v==null?true:v.includes(c.k);return o})();S.tab=ls.get('tab')||'plan';if(!['plan','ishod','stanje','istorija','admin'].includes(S.tab))S.tab='plan';
 S.lang=ls.get('lang')||((navigator.language||'en').slice(0,2));if(!I18N[S.lang])S.lang='en';
 const T=(k,v)=>{let s=(I18N[S.lang]||I18N.en)[k]??I18N.en[k]??k;if(v)for(const x in v)s=s.split('{'+x+'}').join(v[x]);return s};
 const $=s=>document.querySelector(s);
@@ -448,7 +446,7 @@ const canEdit=()=>!!S.api&&!S.ro;
 function nm(id){return esc(S.players[id]?.name||'?')}
 function renderChrome(){
   document.documentElement.lang=S.lang;$('#lang').value=S.lang;$('#sub').textContent=T('sub');
-  const tl={plan:'tabPlan',ishod:'tabOut',stanje:'tabCol',rupe:'tabGaps',istorija:'tabHist',admin:'tabAdmin'};
+  const tl={plan:'tabPlan',ishod:'tabOut',stanje:'tabCol',istorija:'tabHist',admin:'tabAdmin'};
   document.querySelectorAll('.tabs button').forEach(b=>{b.textContent=T(tl[b.dataset.tab]);b.setAttribute('aria-selected',b.dataset.tab===S.tab)});
   const cl=$('#copylink');cl.hidden=!FIREBASE_CONFIG||!S.api;cl.textContent=T('copyLink');
   let h='';
@@ -580,19 +578,6 @@ function renderIshod(){
   h+=rows?`<div class="tablewrap"><table><thead><tr><th>${T('player')}</th><th class="g">${T('g')}</th><th class="p">${T('p')}</th><th class="b">${T('b')}</th><th>${esc(T('noSpare'))}</th><th>${esc(T('noDupes'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="empty">${esc(T('allDone'))}</div>`;
   el.innerHTML=h;
 }
-function renderRupe(){
-  const el=$('#tab-rupe');const C=snapshotCounts();const ids=Object.keys(C);
-  if(!ids.length){el.innerHTML=`<div class="empty">${esc(T('noData'))}</div>`;return}
-  let holes='',extra='';
-  for(const k of ALLKEYS)for(let i=0;i<ALB[k].n;i++){
-    const missing=ids.filter(id=>C[id][k][i]===0),dupers=ids.filter(id=>C[id][k][i]>=2);
-    if(missing.length&&!dupers.length)holes+=`<div class="hole">${pcHtml(k,i)}<span class="m">${T('missingList',{list:missing.map(nm).join(', ')})}</span></div>`;
-    if(!missing.length&&dupers.length)extra+=`<div class="hole">${pcHtml(k,i)}<span class="m">${dupers.map(id=>nm(id)+(C[id][k][i]>2?' ×'+(C[id][k][i]-1):'')).join(', ')}</span></div>`;
-  }
-  el.innerHTML=`<p class="note">${esc(T('gapsInfo'))}</p>
-  <h3 class="lbl" style="margin-top:16px">${esc(T('gaps'))}</h3>${holes||`<div class="empty">${esc(T('noGaps'))}</div>`}
-  <h3 class="lbl" style="margin-top:22px">${esc(T('extras'))}</h3>${extra||`<div class="empty">${esc(T('noExtras'))}</div>`}`;
-}
 function renderIstorija(){
   const el=$('#tab-istorija');
   const list=S.trades.filter(t=>ALB[t.give?.k]&&ALB[t.get?.k]);
@@ -657,8 +642,7 @@ function renderAdmin(){
   const dis=canEdit()?'':'disabled';
   let h=`<h3 class="lbl">${esc(T('adCustom'))}</h3><p class="note">${esc(T('adCustomNote'))}</p>
   <div class="row" style="flex-wrap:wrap;gap:8px;margin:8px 0"><label class="row"><span class="lbl">${esc(T('adFrom'))}</span><select id="ctA">${pOpt(c.a)}</select></label>
-   <label class="row"><span class="lbl">${esc(T('adTo'))}</span><select id="ctB">${pOpt(c.b)}</select></label>
-   <label class="row"><span class="lbl">${esc(T('adDay'))}</span><input type="date" id="ctDay" value="${esc(c.day)}" ${dis}></label></div>`;
+   <label class="row"><span class="lbl">${esc(T('adTo'))}</span><select id="ctB">${pOpt(c.b)}</select></label></div>`;
   if(c.a&&c.b&&c.a!==c.b){const list=pairTrades(c.a,c.b);el._ct=list;
     h+=manualPickHtml(c,dis)+`<h3 class="lbl" style="margin-top:14px">${esc(T('adSuggested'))}</h3>`;
     h+=list.length?list.map((t,n)=>`<div class="hole"><span class="m">${T('reqOffer',{a:`<b>${nm(c.a)}</b>`,y:pcHtml(t.get.k,t.get.i),x:pcHtml(t.give.k,t.give.i),b:`<b>${nm(c.b)}</b>`})}</span><button class="btn" data-ctn="${n}" ${dis}>${esc(T('adPlan'))}</button></div>`).join('')
@@ -687,8 +671,8 @@ async function saveCustomTrade(t,btn){
 function render(){
   renderChrome();
   if(!$('#tab-plan'))return;
-  for(const t of ['plan','ishod','stanje','rupe','istorija','admin'])$('#tab-'+t).hidden=t!==S.tab;
-  ({plan:renderPlan,ishod:renderIshod,stanje:renderStanje,rupe:renderRupe,istorija:renderIstorija,admin:renderAdmin})[S.tab]();
+  for(const t of ['plan','ishod','stanje','istorija','admin'])$('#tab-'+t).hidden=t!==S.tab;
+  ({plan:renderPlan,ishod:renderIshod,stanje:renderStanje,istorija:renderIstorija,admin:renderAdmin})[S.tab]();
 }
 
 /* ---------- events ---------- */
