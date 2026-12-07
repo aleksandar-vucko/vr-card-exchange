@@ -236,11 +236,13 @@ const EXTRA10={"en": {"adPlan": "Plan", "adPlanned": "Added to planned trades", 
 for(const l in EXTRA10)Object.assign(I18N[l],EXTRA10[l]);
 const EXTRA11={"en": {"lgAvail": "missing, a teammate has a spare", "lgNone": "missing, nobody on the team has a spare"}, "de": {"lgAvail": "fehlt, ein Teammitglied hat Ersatz", "lgNone": "fehlt, niemand im Team hat Ersatz"}, "tr": {"lgAvail": "eksik, bir takım arkadaşında fazlası var", "lgNone": "eksik, takımda kimsede fazlası yok"}, "es": {"lgAvail": "falta, un compañero tiene de sobra", "lgNone": "falta, nadie del equipo tiene de sobra"}, "fr": {"lgAvail": "manquante, un coéquipier en a en trop", "lgNone": "manquante, personne dans l'équipe n'en a en trop"}};
 for(const l in EXTRA11)Object.assign(I18N[l],EXTRA11[l]);
+const EXTRA12={"en":{"allowDup":"Allow duplicates","colorsLbl":"Show:"},"de":{"allowDup":"Duplikate erlauben","colorsLbl":"Anzeigen:"},"tr":{"allowDup":"Kopyalara izin ver","colorsLbl":"Göster:"},"es":{"allowDup":"Permitir duplicados","colorsLbl":"Mostrar:"},"fr":{"allowDup":"Autoriser les doublons","colorsLbl":"Afficher :"}};
+for(const l in EXTRA12)Object.assign(I18N[l],EXTRA12[l]);
 
 
 const S={api:null,ro:false,players:{},config:{mode:'total'},trades:[],pending:{},writing:{},tab:'plan',me:null,sel:null,editMode:'add',loaded:false,confirmDel:false,lang:'en'};
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-S.me=ls.get('me');S.tab=ls.get('tab')||'plan';
+S.me=ls.get('me');S.cols=(()=>{const v=ls.get('cols');const o={};for(const c of COLORS)o[c.k]=v==null?true:v.includes(c.k);return o})();S.tab=ls.get('tab')||'plan';
 S.lang=ls.get('lang')||((navigator.language||'en').slice(0,2));if(!I18N[S.lang])S.lang='en';
 const T=(k,v)=>{let s=(I18N[S.lang]||I18N.en)[k]??I18N.en[k]??k;if(v)for(const x in v)s=s.split('{'+x+'}').join(v[x]);return s};
 const $=s=>document.querySelector(s);
@@ -335,20 +337,11 @@ function handleWriteErr(e){const c=e&&e.code;if(c==='invalid_argument'||c==='per
 function bump(pid,key,idx,delta){const p=S.players[pid];if(!p)return;const cur=Number(str(p,key)[idx]);addDelta(pid,key,idx,clampV(cur+delta)-cur)}
 
 /* ---------- planner ---------- */
-const STRATS=['focus','balanced','fair','balancedDup'];
+const STRATS=['balanced','balancedDup'];
 function gainFn(strat,C,ids,miss,shards){
-  if(strat==='focus'){
-    const spare={};for(const k of ALLKEYS){const sp=new Array(ALB[k].n).fill(0);for(const id of ids)C[id][k].forEach((v,i)=>{if(v>1)sp[i]+=v-1});spare[k]=sp}
-    const ok={};for(const id of ids)for(const k of ALLKEYS){if(!miss[id+k])continue;let un=0;C[id][k].forEach((v,i)=>{if(v===0&&spare[k][i]===0)un++});ok[id+k]=un<=(shards[id]||0)}
-    return (id,k,i)=>{if(C[id][k][i]!==0)return 0;const w=CBY[ALB[k].c].w;return ok[id+k]?w*(1+40/Math.pow(miss[id+k],1.5)):w*0.3};
-  }
-  if(strat==='fair'){
-    const prog={};for(const id of ids){let have=0,tot=0;for(const k of ALLKEYS){const w=CBY[ALB[k].c].w;tot+=w*ALB[k].n;have+=w*(ALB[k].n-miss[id+k])}prog[id]=tot?have/tot:0}
-    return (id,k,i)=>C[id][k][i]===0?CBY[ALB[k].c].w*(1+4/miss[id+k])*Math.pow(2-prog[id],3):0;
-  }
   return (id,k,i)=>C[id][k][i]===0?CBY[ALB[k].c].w*(1+4/miss[id+k]):0;
 }
-function planStep(C,cap,split,strat,shards){
+function planStep(C,cap,split,strat,shards,cols){
   const ids=Object.keys(C);
   const canReq=id=>split?cap[id].req>0:cap[id].tot>0, canAcc=id=>split?cap[id].acc>0:cap[id].tot>0;
   const out=[];
@@ -363,7 +356,7 @@ function planStep(C,cap,split,strat,shards){
     let best=null;
     for(const A of ids){if(!canReq(A))continue;
       for(const B of ids){if(A===B||!canAcc(B))continue;
-        for(const c of COLORS){
+        for(const c of COLORS){if(cols&&!cols.includes(c.k))continue;
           let y=null,x=null;
           for(const k of KEYS(c)){const a=C[A][k],b=C[B][k];
             for(let i=0;i<a.length;i++){
@@ -383,22 +376,24 @@ function planStep(C,cap,split,strat,shards){
 }
 /* Simulates the coming days with today's pieces: day 0 uses what is left of today's limit, then each day resets it. */
 let planCache={key:null,val:null};
-const strategy=()=>STRATS.includes(S.config.strategy)?S.config.strategy:'focus';
+const strategy=()=>STRATS.includes(S.config.strategy)?S.config.strategy:'balanced';
+/* Colours shown in the Trade plan tab (per viewer). The plan is worked out for these colours only. */
+const planCols=()=>COLORS.map(c=>c.k).filter(k=>S.cols[k]);
 const shardMap=()=>Object.fromEntries(playerList().map(p=>[p.id,shardsOf(p)]));
 const dataKey=()=>S.config.mode+'|'+today()+'|'+S.trades.filter(x=>x.day===today()).map(x=>x.req+x.acc).join(',')+'|'+JSON.stringify(snapshotCounts())+'|'+JSON.stringify(shardMap());
 function planDays(maxDays=30){
-  const key=strategy()+'|'+dataKey();
+  const key=strategy()+'|'+planCols().join('')+'|'+dataKey();
   if(planCache.key===key)return planCache.val;
-  const val=planDaysRaw(snapshotCounts(),maxDays,strategy());planCache={key,val};return val;
+  const val=planDaysRaw(snapshotCounts(),maxDays,strategy(),planCols());planCache={key,val};return val;
 }
-function planDaysRaw(C,maxDays,strat){const ids=Object.keys(C);const t=today();const split=S.config.mode==='split';const sh=shardMap();
+function planDaysRaw(C,maxDays,strat,cols){const ids=Object.keys(C);const t=today();const split=S.config.mode==='split';const sh=shardMap();
   const days=[];
   for(let d=0;d<maxDays;d++){
     const cap={};for(const id of ids)cap[id]=split?{req:1,acc:1}:{tot:2};
     if(d===0)for(const tr of S.trades)if(tr.day===t){
       if(cap[tr.req]){if(split)cap[tr.req].req--;else cap[tr.req].tot--}
       if(cap[tr.acc]){if(split)cap[tr.acc].acc--;else cap[tr.acc].tot--}}
-    const trades=planStep(C,cap,split,strat,sh);
+    const trades=planStep(C,cap,split,strat,sh,cols);
     if(!trades.length){if(d===0)continue;break}
     days.push({d,trades});
   }
@@ -476,7 +471,7 @@ function renderPlan(){
   const newPieces=all.reduce((s,x)=>s+(x.gReq?1:0)+(x.gAcc?1:0),0);
   const gold=all.reduce((s,x)=>s+(x.give.k[0]==='g'&&x.gAcc?1:0)+(x.get.k[0]==='g'&&x.gReq?1:0),0);
   const comps=all.reduce((s,x)=>s+(x.compA?1:0)+(x.compB?1:0),0);
-  let h=`<div class="row" style="justify-content:space-between;margin-bottom:8px"><label class="row"><span class="lbl">${esc(T('strategy'))}</span><select id="stratsel" ${canEdit()?'':'disabled'}>${STRATS.map(st=>`<option value="${st}" ${st===strategy()?'selected':''}>${esc(T('st_'+st))}</option>`).join('')}</select></label><span class="note">${esc(T('limit',{x:S.config.mode==='split'?T('limSplit'):T('lim2')}))}</span></div><p class="note" style="margin-top:0">${esc(T('stDesc_'+strategy()))}</p>
+  let h=`<div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="row"><label class="row"><input type="checkbox" id="dupchk" ${strategy()==='balancedDup'?'checked':''} ${canEdit()?'':'disabled'}><span>${esc(T('allowDup'))}</span></label><span class="row"><span class="lbl">${esc(T('colorsLbl'))}</span>${COLORS.map(c=>`<label class="row"><input type="checkbox" data-col="${c.k}" ${S.cols[c.k]?'checked':''}><span class="${c.k}">${T(c.k)}</span></label>`).join('')}</span></div><span class="note">${esc(T('limit',{x:S.config.mode==='split'?T('limSplit'):T('lim2')}))}</span></div><p class="note" style="margin-top:0">${esc(T('stDesc_'+strategy()))}</p>
     <div class="stats"><div class="stat"><span class="lbl">${T('daysLbl')}</span><b>${days.length}</b></div>
     <div class="stat"><span class="lbl">${T('trades')}</span><b>${all.length}</b></div>
     <div class="stat"><span class="lbl">${T('newPieces')}</span><b>${newPieces}</b></div>
@@ -724,7 +719,8 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='me'){S.me=e.target.value||null;ls.set('me',S.me||'');render()}
-  if(e.target.id==='stratsel'&&canEdit()){S.config.strategy=e.target.value;S.api.setConfig({strategy:e.target.value}).catch(handleWriteErr);render();return}
+  if(e.target.id==='dupchk'&&canEdit()){const v=e.target.checked?'balancedDup':'balanced';S.config.strategy=v;S.api.setConfig({strategy:v}).catch(handleWriteErr);render();return}
+  if(e.target.dataset&&e.target.dataset.col){S.cols[e.target.dataset.col]=e.target.checked;ls.set('cols',planCols().join(''));render();return}
   {const m={ctA:'a',ctB:'b',ctDay:'day',ctMGet:'mget',ctMGive:'mgive'}[e.target.id];if(m){S.ct[m]=e.target.value;if(m==='a'||m==='b'){S.ct.mget='';S.ct.mgive=''}renderAdmin();return}}
   if(e.target.dataset&&e.target.dataset.tday&&canEdit()){const v=e.target.value;if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return;
     const t=S.trades.find(x=>x.id===e.target.dataset.tday);if(t)t.day=v;
@@ -771,7 +767,7 @@ async function runImports(){
 function startSubs(){
   S.api.subPlayers(list=>{const m={};for(const v of list)m[v.id]={id:v.id,name:v.name||v.id,order:v.order,a:v.a||{},shards:v.shards||0};S.players=m;S.loaded=true;render();runImports()},
     err=>{S.loaded=true;if(err&&err.code==='permission-denied')S.api=null;render()});
-  S.api.subConfig(v=>{S.config={mode:(v&&v.mode)||'total',strategy:(v&&v.strategy)||'focus',applied:(v&&v.applied)||[],planned:Array.isArray(v&&v.planned)?v.planned:[]};S.configLoaded=true;render();runImports()});
+  S.api.subConfig(v=>{S.config={mode:(v&&v.mode)||'total',strategy:(v&&v.strategy)||'balanced',applied:(v&&v.applied)||[],planned:Array.isArray(v&&v.planned)?v.planned:[]};S.configLoaded=true;render();runImports()});
   S.api.subTrades(list=>{S.trades=list;render()});
 }
 const teamId=()=>{const h=location.hash.slice(1);return /^[A-Za-z0-9_-]{20,64}$/.test(h)?h:null};
