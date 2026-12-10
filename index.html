@@ -720,11 +720,17 @@ document.addEventListener('submit',async e=>{
   try{await S.api.setPlayer(id,{name,order,shards:0,a:emptyAlbums()});$('#newname').value='';S.sel=id;toast(T('added',{n:name}))}catch(err){handleWriteErr(err)}
 });
 
-/* ---------- imports from imports.json (pushed to the repo) ---------- */
+/* ---------- imports from imports.json + imports-v2.json (pushed to the repo) ----------
+   imports.json is frozen (entries from before teams were split). All newer entries are
+   team-tagged and live in imports-v2.json, which old cached copies of the app never read. */
+async function fetchImports(){
+  const get=async f=>{const r=await fetch(f+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(f);return (await r.json()).imports||[]};
+  const [a,b]=await Promise.all([get('imports.json'),get('imports-v2.json')]);return {imports:[...a,...b]};
+}
 let importsRun=false;
 async function runImports(){
   if(importsRun||!FIREBASE_CONFIG||!S.api||!S.loaded||!S.configLoaded||S.ro)return;importsRun=true;
-  let data;try{const r=await fetch('imports.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;data=await r.json()}catch(_){return}
+  let data;try{data=await fetchImports()}catch(_){return}
   const applied=new Set(S.config.applied||[]);const tid=teamId()||'';let th='';try{th=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tid))),b=>b.toString(16).padStart(2,'0')).join('').slice(0,16)}catch(_){}
   /* An import with a "team" tag (first 16 hex of SHA-256 of the team id) applies only to that team. */
   const todo=(data.imports||[]).filter(x=>x&&x.id&&!applied.has(x.id)&&(!x.team||x.team===th));
@@ -763,8 +769,7 @@ async function createTeam(){
   const id=Array.from(a,x=>'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[x%62]).join('');
   try{const api=await firebaseAdapter(FIREBASE_CONFIG,id);
     /* A new team starts empty and skips the import history: every import already in imports.json is marked as applied. */
-    const r=await fetch('imports.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('imports');
-    const past=((await r.json()).imports||[]).filter(x=>x&&x.id).map(x=>x.id);
+    const past=((await fetchImports()).imports||[]).filter(x=>x&&x.id).map(x=>x.id);
     await api.setConfig({mode:'total',applied:past.slice(-500)});
   }catch(e){toast(T('saveFail'));const b=$('#createteam');if(b)b.disabled=false;return}
   location.hash=id;location.reload();
