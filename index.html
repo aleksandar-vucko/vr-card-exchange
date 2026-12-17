@@ -270,8 +270,10 @@ async function firebaseAdapter(cfg,team){
   const db=fs.getFirestore(app.initializeApp(cfg));
   const col=n=>fs.collection(db,'teams',team,n), doc=(n,id)=>fs.doc(db,'teams',team,n,id);
   return{
-    subPlayers:(cb,err)=>fs.onSnapshot(col('players'),s=>cb(s.docs.map(d=>({id:d.id,...d.data()}))),err),
-    subConfig:cb=>fs.onSnapshot(doc('meta','config'),d=>cb(d.exists()?d.data():{})),
+    /* The 2nd callback argument says whether the data came from the server and (config) whether the doc exists:
+       a snapshot served from an empty local cache while offline must never be taken for an empty team. */
+    subPlayers:(cb,err)=>fs.onSnapshot(col('players'),s=>cb(s.docs.map(d=>({id:d.id,...d.data()})),{server:!(s.metadata&&s.metadata.fromCache)}),err),
+    subConfig:cb=>fs.onSnapshot(doc('meta','config'),d=>cb(d.exists()?d.data():{},{server:!(d.metadata&&d.metadata.fromCache),exists:d.exists()})),
     subTrades:cb=>fs.onSnapshot(fs.query(col('trades'),fs.orderBy('at','desc'),fs.limit(500)),s=>cb(s.docs.map(d=>({id:d.id,...d.data()})))),
     updateTrade:(id,data)=>fs.updateDoc(doc('trades',id),data),
     updatePlayer:(pid,f,sh)=>{const u={};for(const k in f)u['a.'+k]=f[k];if(sh!=null)u.shards=sh;return fs.updateDoc(doc('players',pid),u)},
@@ -729,7 +731,9 @@ async function fetchImports(){
 }
 let importsRun=false;
 async function runImports(){
-  if(importsRun||!FIREBASE_CONFIG||!S.api||!S.loaded||!S.configLoaded||S.ro)return;importsRun=true;
+  if(importsRun||!FIREBASE_CONFIG||!S.api||!S.loaded||!S.configLoaded||S.ro)return;
+  /* Only with confirmed server data for an existing team: never replay imports onto a cached or missing view. */
+  if(!S.playersSrv||!S.configSrv)return;importsRun=true;
   let data;try{data=await fetchImports()}catch(_){return}
   const applied=new Set(S.config.applied||[]);const tid=teamId()||'';let th='';try{th=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tid))),b=>b.toString(16).padStart(2,'0')).join('').slice(0,16)}catch(_){}
   /* An import with a "team" tag (first 16 hex of SHA-256 of the team id) applies only to that team. */
@@ -755,9 +759,9 @@ async function runImports(){
 
 /* ---------- boot ---------- */
 function startSubs(){
-  S.api.subPlayers(list=>{const m={};for(const v of list)m[v.id]={id:v.id,name:v.name||v.id,order:v.order,a:v.a||{},shards:v.shards||0};S.players=m;S.loaded=true;render();runImports()},
+  S.api.subPlayers((list,meta)=>{if(!meta||meta.server)S.playersSrv=true;const m={};for(const v of list)m[v.id]={id:v.id,name:v.name||v.id,order:v.order,a:v.a||{},shards:v.shards||0};S.players=m;S.loaded=true;render();runImports()},
     err=>{S.loaded=true;if(err&&err.code==='permission-denied')S.api=null;render()});
-  S.api.subConfig(v=>{S.config={mode:(v&&v.mode)||'total',strategy:(v&&v.strategy)||'balanced',applied:(v&&v.applied)||[],planned:Array.isArray(v&&v.planned)?v.planned:[]};S.configLoaded=true;render();runImports()});
+  S.api.subConfig((v,meta)=>{if(!meta||(meta.server&&meta.exists))S.configSrv=true;S.config={mode:(v&&v.mode)||'total',strategy:(v&&v.strategy)||'balanced',applied:(v&&v.applied)||[],planned:Array.isArray(v&&v.planned)?v.planned:[]};S.configLoaded=true;render();runImports()});
   S.api.subTrades(list=>{S.trades=list;render()});
 }
 const teamId=()=>{const h=location.hash.slice(1);return /^[A-Za-z0-9_-]{20,64}$/.test(h)?h:null};
